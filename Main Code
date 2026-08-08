@@ -366,11 +366,3 @@ void mostrarTemperatura(float temperatura)
 }
 
 
-```text
-Funciones implementadas:
-- Display de 7 segmentos
-- LED RGB
-- Botón
-- Sensor LM35
-- Servomotor
-```
