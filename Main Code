@@ -10,13 +10,19 @@
 //******************************************/
 // Librerias
 //******************************************/
+
 #include <stdio.h>
 #include <stdint.h>
 #include <Arduino.h>
+
+// Librería desarrollada para controlar
+// el display de 7 segmentos multiplexado
 #include "Display7seg.h"
 //******************************************/
 // Definiciones
 //******************************************/
+
+//--------------------------------------------------------------------------------
 // Sensor LM35
 #define LM35 34
 
@@ -30,7 +36,9 @@
 
 // Servomotor
 #define SERVO 33
-
+//--------------------------------------------------------------------------------
+// PWM Configuración
+//--------------------------------------------------------------------------------
 // Canales PWM del LED RGB
 #define CANAL_R 0
 #define CANAL_G 1
@@ -42,30 +50,36 @@
 
 // Configuracion PWM del LED RGB
 #define FRECUENCIA_PWM 5000 // PWM del LED trabaja a 5000 Hz
-#define RESOLUCION_PWM 8    // 8 bits
+#define RESOLUCION_PWM 8    // Resolución de 8 bits (0-255)
 
 // Configuracion PWM del servomotor
-#define FRECUENCIA_SERVO 50
-#define RESOLUCION_SERVO 16
+#define FRECUENCIA_SERVO 50 // Frecuencia estándar de servomotores
+#define RESOLUCION_SERVO 16 // Resolución de 16 bits
+
+//--------------------------------------------------------------------------------
+// PWM Valores
+//--------------------------------------------------------------------------------
 
 // Valores PWM del LED RGB
-#define PWM_APAGADO 0 // (0 a 5)v
-#define PWM_MAXIMO 255
+#define PWM_APAGADO 0  // Apaga completamente un color
+#define PWM_MAXIMO 255 // Máximo brillo
 
-// Valor para obtener un amarillo visible
+// Valor PWM utilizado para generar el color amarillo
+// combinando el canal rojo y el canal verde.
 #define PWM_VERDE_AMARILLO 75
 
+//--------------------------------------------------------------------------------
+// PWM Servo
+//--------------------------------------------------------------------------------
+
 // Posiciones de la compuerta
-#define COMPUERTA_CERRADA 0
-#define COMPUERTA_MEDIA 45
-#define COMPUERTA_ABIERTA 90
+#define COMPUERTA_CERRADA 0  // Cerrada
+#define COMPUERTA_MEDIA 45   // Media
+#define COMPUERTA_ABIERTA 90 // Abierta
 
-// Valores de pulso del servomotor con resolucion de 16 bits
-
-// Valor PWM correspondiente a 0° del servomotor
-#define PULSO_MINIMO 1638
-// Valor PWM correspondiente a 180° del servomotor
-#define PULSO_MAXIMO 8192
+// Valores de pulso PWM equivalentes RANGO
+#define PULSO_MINIMO 1638 // PULSO_MINIMO corresponde aproximadamente a 0°.
+#define PULSO_MAXIMO 4915 // PULSO_MAXIMO corresponde aproximadamente a 90°.
 
 //******************************************/
 // Prototipos de funciones
@@ -105,8 +119,9 @@ void mostrarTemperatura(float temperatura);
 // Bandera que indica que el pushbutton fue presionado
 // volatile -> es modificada dentro de la ISR
 volatile bool B1_presionado = false;
+// Bool -> True or False
 
-// Variable que almacena el tiempo de la ultima pulsacion valida
+// Guarda el instante de la última pulsación válida
 unsigned long tiempoB1 = 0;
 
 // Tiempo minimo entre pulsaciones para evitar rebotes
@@ -136,8 +151,8 @@ void setup()
     // Inicializar Monitor Serial
     Serial.begin(115200);
 
-    // Configuración resolucion del ADC
-    analogReadResolution(12);
+    // Configuración resolucion de analógico-digital
+    analogReadResolution(12); // Resolución 12 bits
 
     // Configuración LM35 como entrada analogica
     pinMode(LM35, INPUT);
@@ -145,10 +160,10 @@ void setup()
     // GPIO35 utiliza resistencia pull-down externa
     pinMode(B1, INPUT);
 
-    // Configuración PWM del LED RGB
+    // Inicializa los canales PWM utilizados
     configPWM();
 
-    // Configuración PWM del servomotor
+    // Inicializa el canal PWM -> Servo
     configServo();
 
     // Iniciar LED RGB apagado
@@ -172,7 +187,8 @@ void loop()
     // Revisar si la ISR detecto una pulsacion
     if (B1_presionado == true)
     {
-        // Anti-rebote
+        // Anti-rebote ->  Verifica que haya transcurrido el tiempo antes de una nueva pulsación
+
         if (millis() - tiempoB1 > antiRebote)
         {
             // Leer temperatura del LM35
@@ -185,7 +201,7 @@ void loop()
             tiempoB1 = millis();
         }
 
-        // Limpiar bandera
+        // Reinicia la bandera para esperar una interrupción del botón
         B1_presionado = false;
     }
 
@@ -204,12 +220,16 @@ void configInterrupts(void)
     attachInterrupt(digitalPinToInterrupt(B1), B1_ISR, RISING);
 }
 
+//--------------------------------------------------------------------------------
+// PWM del LED RGB
+//--------------------------------------------------------------------------------
+
 void configPWM(void)
 {
     // Tres canales PWM del LED RGB
-    ledcSetup(CANAL_R, FRECUENCIA_PWM, RESOLUCION_PWM);
-    ledcSetup(CANAL_G, FRECUENCIA_PWM, RESOLUCION_PWM);
-    ledcSetup(CANAL_B, FRECUENCIA_PWM, RESOLUCION_PWM);
+    ledcSetup(CANAL_R, FRECUENCIA_PWM, RESOLUCION_PWM); // Rojo
+    ledcSetup(CANAL_G, FRECUENCIA_PWM, RESOLUCION_PWM); // Verde
+    ledcSetup(CANAL_B, FRECUENCIA_PWM, RESOLUCION_PWM); // Azul
 
     // Cada canal PWM con el GPIO correspondiente
     ledcAttachPin(LED_R, CANAL_R);
@@ -217,6 +237,9 @@ void configPWM(void)
     ledcAttachPin(LED_B, CANAL_B);
 }
 
+//--------------------------------------------------------------------------------
+// PWM del SERVO
+//------------------------------------------------------------------------------
 void configServo(void)
 {
     // Configura el canal PWM del servomotor a 50 Hz
@@ -226,6 +249,9 @@ void configServo(void)
     ledcAttachPin(SERVO, CANAL_SERVO);
 }
 
+//--------------------------------------------------------------------------------
+// Lectura temperatura
+//------------------------------------------------------------------------------
 void leerTemperatura(void)
 {
     // Lee el voltaje calibrado del LM35 en milivoltios
@@ -234,20 +260,24 @@ void leerTemperatura(void)
     // Convierte los milivoltios a voltios
     voltaje = milivoltios / 1000.0;
 
-    // El LM35 entrega 10 mV por cada grado Celsius
+    // El LM35 entrega 10 mV por cada °C, por lo que la temperatura se obtiene  dividiendo entre 10.
     temperatura = milivoltios / 10.0;
 
     // Muestra la lectura en el Monitor Serial
     Serial.println();
 
     Serial.print("Voltaje: ");
-    Serial.print(voltaje, 3);
+    Serial.print(voltaje, 3); // 3 cifras
 
     Serial.print(" V   Temperatura: ");
-    Serial.print(temperatura, 1);
+    Serial.print(temperatura, 1); // 1 decimal
 
     Serial.println(" °C");
 }
+
+//--------------------------------------------------------------------------------
+// Evaluación de temperatura
+//------------------------------------------------------------------------------
 
 void evaluarTemperatura(void)
 {
@@ -265,7 +295,7 @@ void evaluarTemperatura(void)
         Serial.println("Color LED: Azul");
         Serial.println("Compuerta: Cerrada");
     }
-    else if (temperatura >= 23.0 && temperatura < 25.0)
+    else if (temperatura >= 23.0 && temperatura <=25.0)
     {
         // Rango seguro
         // LED verde y compuerta en posicion media
@@ -276,7 +306,7 @@ void evaluarTemperatura(void)
         Serial.println("Color LED: Verde");
         Serial.println("Compuerta: Medio");
     }
-    else if (temperatura >= 25.0 && temperatura < 27.0)
+    else if (temperatura > 25.0 && temperatura < 27.0)
     {
         // Cerca del limite
         // Amarillo se obtiene combinando rojo y verde
@@ -302,7 +332,7 @@ void evaluarTemperatura(void)
         Serial.println("Compuerta: Abierta");
     }
 }
-
+// APAGA EL LED
 void apagarLED(void)
 {
     // En un LED RGB de catodo comun:
@@ -312,17 +342,21 @@ void apagarLED(void)
     ledcWrite(CANAL_B, PWM_APAGADO);
 }
 
+//--------------------------------------------------------------------------------
+// Control del servomotor
+//------------------------------------------------------------------------------
+
 void moverServo(int angulo)
 {
-    // Limita el angulo permitido entre 0 y 180 grados
-    angulo = constrain(angulo, 0, 180);
+    // Limita el angulo permitido entre 0 y 90 grados
+    angulo = constrain(angulo, 0, 90);
 
     // Convierte el angulo a un valor de ciclo de trabajo
     // compatible con el PWM del servomotor
     uint32_t pulso = map(
         angulo,
         0,
-        180,
+        90,
         PULSO_MINIMO,
         PULSO_MAXIMO);
 
@@ -335,34 +369,40 @@ void moverServo(int angulo)
     Serial.println(" grados");
 }
 
-void mostrarTemperatura(float temperatura)
-{
-    int valor = temperatura * 10;
+//--------------------------------------------------------------------------------
+// Despliegue de temperatura
+//------------------------------------------------------------------------------
 
+void mostrarTemperatura(float temperatura)
+{ // Convierte la temperatura a un entero
+
+    int valor = temperatura * 10;
+    // Separa centenas, decenas y unidades.
     int centenas = valor / 100;
-    int decenas  = (valor / 10) % 10;
+    int decenas = (valor / 10) % 10;
     int unidades = valor % 10;
 
-    // Display 1
+    // Display 1 (decenas).
+
     apagarDigitos();
     displayNum(centenas);
     displayPunto(0);
     activarDigito(1);
     delay(2);
 
-    // Display 2
+    // Display 2 (unidades).
+
     apagarDigitos();
     displayNum(decenas);
     displayPunto(1);
     activarDigito(2);
     delay(2);
 
-    // Display 3
+    // Display 3 (decimal).
+
     apagarDigitos();
     displayNum(unidades);
     displayPunto(0);
     activarDigito(3);
     delay(2);
 }
-
-
