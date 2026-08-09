@@ -1,8 +1,9 @@
+
 //******************************************/
 // Universidad del Valle de Guatemala
 // BE3029 - Electronica Digital 2
 // Stephany Mejía
-// 28/07/2026 // Actualización: 09-08-2026 - Display con timer propio
+// 28/07/2026
 // Proyecto 1
 // MCU: ESP32 dev kit 1.0
 //******************************************/
@@ -56,8 +57,8 @@
 #define RESOLUCION_PWM 8    // Resolución de 8 bits (0-255)
 
 // Configuracion PWM del servomotor
-#define FRECUENCIA_SERVO 50  // Frecuencia estándar de servomotores
-#define RESOLUCION_SERVO 16  // Resolución de 16 bits
+#define FRECUENCIA_SERVO 50 // Frecuencia estándar de servomotores
+#define RESOLUCION_SERVO 16 // Resolución de 16 bits
 
 //--------------------------------------------------------------------------------
 // PWM Valores
@@ -65,7 +66,7 @@
 
 // Valores PWM del LED RGB
 #define PWM_APAGADO 0  // Apaga completamente un color
-#define PWM_MAXIMO 255    // Máximo brillo
+#define PWM_MAXIMO 255 // Máximo brillo
 
 // Valor PWM utilizado para generar el color amarillo
 // combinando el canal rojo y el canal verde.
@@ -76,18 +77,19 @@
 //--------------------------------------------------------------------------------
 
 // Posiciones de la compuerta
-#define COMPUERTA_CERRADA 0  //Cerrada
-#define COMPUERTA_MEDIA 45  // Media
-#define COMPUERTA_ABIERTA 90 //Abierta
+#define COMPUERTA_CERRADA 0  // Cerrada
+#define COMPUERTA_MEDIA 45   // Media
+#define COMPUERTA_ABIERTA 90 // Abierta
 
 // Valores de pulso PWM equivalentes RANGO
 #define PULSO_MINIMO 1638 // PULSO_MINIMO corresponde aproximadamente a 0°.
 #define PULSO_MAXIMO 4915 // PULSO_MAXIMO corresponde aproximadamente a 90°.
 
-
 //******************************************/
 // Prototipos de funciones
 //******************************************/
+
+void handleMessage(AdafruitIO_Data *data);
 
 // Configura la interrupcion externa del pushbutton
 void configInterrupts(void);
@@ -126,9 +128,9 @@ void IRAM_ATTR displayISR(void);
 //******************************************/
 
 // Bandera que indica que el pushbutton fue presionado
-// volatile -> es modificada dentro de la ISR 
+// volatile -> es modificada dentro de la ISR
 volatile bool B1_presionado = false;
-//Bool -> True or False
+// Bool -> True or False
 
 // Guarda el instante de la última pulsación válida
 unsigned long tiempoB1 = 0;
@@ -141,8 +143,16 @@ uint32_t milivoltios = 0;
 float voltaje = 0.0;
 float temperatura = 0.0;
 
+#define IO_LOOP_DELAY 5000
+unsigned long lastUpdate = 0;
+
+// Canal Feeds->  Adafruit IO
+AdafruitIO_Feed *canalTemperatura = io.feed("temperatura");
+AdafruitIO_Feed *canalLED = io.feed("led");
+AdafruitIO_Feed *canalCompuerta = io.feed("compuerta");
+
 //--------------------------------------------------------------------------------
-//Variables para multiplexado del display
+// Variables para multiplexado del display
 //--------------------------------------------------------------------------------
 
 // Dígito que se encuentra activo
@@ -182,26 +192,26 @@ void IRAM_ATTR displayISR(void)
 
     switch (displayActual)
     {
-        case 0:
-            // Primer dígito: decenas
-            displayNum(displayDecenas);
-            displayPunto(0);
-            activarDigito(1);
-            break;
+    case 0:
+        // Primer dígito: decenas
+        displayNum(displayDecenas);
+        displayPunto(0);
+        activarDigito(1);
+        break;
 
-        case 1:
-            // Segundo dígito: unidades
-            displayNum(displayUnidades);
-            displayPunto(1);
-            activarDigito(2);
-            break;
+    case 1:
+        // Segundo dígito: unidades
+        displayNum(displayUnidades);
+        displayPunto(1);
+        activarDigito(2);
+        break;
 
-        case 2:
-            // Tercer dígito: decimal
-            displayNum(displayDecimal);
-            displayPunto(0);
-            activarDigito(3);
-            break;
+    case 2:
+        // Tercer dígito: decimal
+        displayNum(displayDecimal);
+        displayPunto(0);
+        activarDigito(3);
+        break;
     }
 
     // Pasar al siguiente display
@@ -222,8 +232,31 @@ void setup()
     // Inicializar Monitor Serial
     Serial.begin(115200);
 
+    // connect to io.adafruit.com
+    io.connect();
+
+    // wait for a connection
+    while (io.status() < AIO_CONNECTED)
+    {
+        Serial.print(".");
+        delay(500);
+    }
+
+    // we are connected
+    Serial.println();
+    Serial.println(io.statusText());
+    canalTemperatura->get();
+    canalCompuerta->get();
+    canalLED->get();
+
+    // set up a message handler for the count feed.
+    // the handleMessage function (defined below)
+    // will be called whenever a message is
+    // received from adafruit io.
+    canalTemperatura->onMessage(handleMessage);
+
     // Configuración resolucion de analógico-digital
-    analogReadResolution(12); //Resolución 12 bits
+    analogReadResolution(12); // Resolución 12 bits
 
     // Configuración LM35 como entrada analogica
     pinMode(LM35, INPUT);
@@ -246,13 +279,13 @@ void setup()
     // Configuración interrupcion del boton
     configInterrupts();
 
-   // Configurar pines del display
+    // Configurar pines del display
     configurarDisplay();
 
     // Preparar valor inicial del display
     mostrarTemperatura(temperatura);
 
-    //Configuración interrupción display
+    // Configuración interrupción display
     configTimerDisplay();
 }
 
@@ -261,7 +294,13 @@ void setup()
 //******************************************/
 void loop()
 {
-   
+
+    // io.run(); is required for all sketches.
+    // it should always be present at the top of your loop
+    // function. it keeps the client connected to
+    // io.adafruit.com, and processes any incoming data.
+    io.run();
+
     // Revisar si la ISR detectó una pulsación
     if (B1_presionado == true)
     {
@@ -276,6 +315,8 @@ void loop()
 
             // Actualizar los números que mostrará el timer
             mostrarTemperatura(temperatura);
+            // Enviar temperatura a Adafruit IO
+            canalTemperatura->save(temperatura);
 
             // Guardar tiempo de última pulsación
             tiempoB1 = millis();
@@ -284,13 +325,21 @@ void loop()
         // Limpiar bandera
         B1_presionado = false;
     }
-
-    
 }
 
 //******************************************/
 // Otras funciones
 //******************************************/
+
+// this function is called whenever a 'counter' message
+// is received from Adafruit IO. it was attached to
+// the counter feed in the setup() function above.
+void handleMessage(AdafruitIO_Data *data)
+{
+
+    Serial.print("received <- ");
+    Serial.println(data->value());
+}
 
 void configInterrupts(void)
 {
@@ -326,16 +375,15 @@ void configTimerDisplay(void)
 void configPWM(void)
 {
     // Tres canales PWM del LED RGB
-    ledcSetup(CANAL_R, FRECUENCIA_PWM, RESOLUCION_PWM); //Rojo
-    ledcSetup(CANAL_G, FRECUENCIA_PWM, RESOLUCION_PWM); //Verde
-    ledcSetup(CANAL_B, FRECUENCIA_PWM, RESOLUCION_PWM); //Azul
+    ledcSetup(CANAL_R, FRECUENCIA_PWM, RESOLUCION_PWM); // Rojo
+    ledcSetup(CANAL_G, FRECUENCIA_PWM, RESOLUCION_PWM); // Verde
+    ledcSetup(CANAL_B, FRECUENCIA_PWM, RESOLUCION_PWM); // Azul
 
     // Cada canal PWM con el GPIO correspondiente
     ledcAttachPin(LED_R, CANAL_R);
     ledcAttachPin(LED_G, CANAL_G);
     ledcAttachPin(LED_B, CANAL_B);
 }
-
 
 //--------------------------------------------------------------------------------
 // PWM del SERVO
@@ -348,7 +396,6 @@ void configServo(void)
     // Asocia el canal PWM del servo con el GPIO33
     ledcAttachPin(SERVO, CANAL_SERVO);
 }
-
 
 //--------------------------------------------------------------------------------
 // Lectura temperatura
@@ -381,7 +428,10 @@ void leerTemperatura(void)
 //------------------------------------------------------------------------------
 
 void evaluarTemperatura(void)
+
 {
+    String colorActual;
+    String estadoCompuerta;
     // Apaga el color anterior antes de activar el nuevo estado
     apagarLED();
 
@@ -391,6 +441,8 @@ void evaluarTemperatura(void)
         // LED azul y compuerta cerrada
         ledcWrite(CANAL_B, PWM_MAXIMO);
         moverServo(COMPUERTA_CERRADA);
+        colorActual = "#0000FF";
+        estadoCompuerta = "Cerrada";
 
         Serial.println("Estado: Riesgo por frio");
         Serial.println("Color LED: Azul");
@@ -403,6 +455,9 @@ void evaluarTemperatura(void)
         ledcWrite(CANAL_G, PWM_MAXIMO);
         moverServo(COMPUERTA_MEDIA);
 
+        colorActual = "#00FF00";
+        estadoCompuerta = "Medio";
+
         Serial.println("Estado: Rango seguro");
         Serial.println("Color LED: Verde");
         Serial.println("Compuerta: Medio");
@@ -413,6 +468,9 @@ void evaluarTemperatura(void)
         // Amarillo se obtiene combinando rojo y verde
         ledcWrite(CANAL_R, PWM_MAXIMO);
         ledcWrite(CANAL_G, PWM_VERDE_AMARILLO);
+
+        colorActual = "#FFFF00";
+        estadoCompuerta = "Medio";
 
         // La compuerta permanece en posicion media
         moverServo(COMPUERTA_MEDIA);
@@ -428,12 +486,19 @@ void evaluarTemperatura(void)
         ledcWrite(CANAL_R, PWM_MAXIMO);
         moverServo(COMPUERTA_ABIERTA);
 
+        colorActual = "#FF0000";
+        estadoCompuerta = "Abierta";
+
         Serial.println("Estado: Riesgo por calor");
         Serial.println("Color LED: Rojo");
         Serial.println("Compuerta: Abierta");
+
+      
     }
+      canalCompuerta->save(estadoCompuerta);
+        canalLED->save(colorActual);
 }
- //APAGA EL LED
+// APAGA EL LED
 void apagarLED(void)
 {
     // En un LED RGB de catodo comun:
@@ -442,7 +507,6 @@ void apagarLED(void)
     ledcWrite(CANAL_G, PWM_APAGADO);
     ledcWrite(CANAL_B, PWM_APAGADO);
 }
-
 
 //--------------------------------------------------------------------------------
 // Control del servomotor
@@ -471,15 +535,13 @@ void moverServo(int angulo)
     Serial.println(" grados");
 }
 
-
 //--------------------------------------------------------------------------------
 // Despliegue de temperatura
 //------------------------------------------------------------------------------
 
 void mostrarTemperatura(float temperatura)
 {
-    // Convierte, por ejemplo:
-    // 25.9 °C -> 259
+    
     int valor = temperatura * 10;
 
     uint8_t decenas = valor / 100;
