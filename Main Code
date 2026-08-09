@@ -2,7 +2,7 @@
 // Universidad del Valle de Guatemala
 // BE3029 - Electronica Digital 2
 // Stephany Mejía
-// 28/07/2026
+// 28/07/2026 // Actualización: 09-08-2026 - Display con timer propio
 // Proyecto 1
 // MCU: ESP32 dev kit 1.0
 //******************************************/
@@ -18,6 +18,9 @@
 // Librería desarrollada para controlar
 // el display de 7 segmentos multiplexado
 #include "Display7seg.h"
+
+#include "config.h"
+
 //******************************************/
 // Definiciones
 //******************************************/
@@ -27,7 +30,7 @@
 #define LM35 34
 
 // Boton
-#define B1 35
+#define BOTON 35
 
 // LED RGB catodo comun
 #define LED_R 25
@@ -53,8 +56,8 @@
 #define RESOLUCION_PWM 8    // Resolución de 8 bits (0-255)
 
 // Configuracion PWM del servomotor
-#define FRECUENCIA_SERVO 50 // Frecuencia estándar de servomotores
-#define RESOLUCION_SERVO 16 // Resolución de 16 bits
+#define FRECUENCIA_SERVO 50  // Frecuencia estándar de servomotores
+#define RESOLUCION_SERVO 16  // Resolución de 16 bits
 
 //--------------------------------------------------------------------------------
 // PWM Valores
@@ -62,7 +65,7 @@
 
 // Valores PWM del LED RGB
 #define PWM_APAGADO 0  // Apaga completamente un color
-#define PWM_MAXIMO 255 // Máximo brillo
+#define PWM_MAXIMO 255    // Máximo brillo
 
 // Valor PWM utilizado para generar el color amarillo
 // combinando el canal rojo y el canal verde.
@@ -73,13 +76,14 @@
 //--------------------------------------------------------------------------------
 
 // Posiciones de la compuerta
-#define COMPUERTA_CERRADA 0  // Cerrada
-#define COMPUERTA_MEDIA 45   // Media
-#define COMPUERTA_ABIERTA 90 // Abierta
+#define COMPUERTA_CERRADA 0  //Cerrada
+#define COMPUERTA_MEDIA 45  // Media
+#define COMPUERTA_ABIERTA 90 //Abierta
 
 // Valores de pulso PWM equivalentes RANGO
 #define PULSO_MINIMO 1638 // PULSO_MINIMO corresponde aproximadamente a 0°.
 #define PULSO_MAXIMO 4915 // PULSO_MAXIMO corresponde aproximadamente a 90°.
+
 
 //******************************************/
 // Prototipos de funciones
@@ -112,14 +116,19 @@ void IRAM_ATTR B1_ISR(void);
 // Muestra la temperatura en los 3 displays
 void mostrarTemperatura(float temperatura);
 
+// Configura el timer utilizado para multiplexar el display
+void configTimerDisplay(void);
+
+// ISR utilizada para cambiar entre los 3 displays
+void IRAM_ATTR displayISR(void);
 //******************************************/
 // Variables globales
 //******************************************/
 
 // Bandera que indica que el pushbutton fue presionado
-// volatile -> es modificada dentro de la ISR
+// volatile -> es modificada dentro de la ISR 
 volatile bool B1_presionado = false;
-// Bool -> True or False
+//Bool -> True or False
 
 // Guarda el instante de la última pulsación válida
 unsigned long tiempoB1 = 0;
@@ -132,6 +141,23 @@ uint32_t milivoltios = 0;
 float voltaje = 0.0;
 float temperatura = 0.0;
 
+//--------------------------------------------------------------------------------
+//Variables para multiplexado del display
+//--------------------------------------------------------------------------------
+
+// Dígito que se encuentra activo
+volatile uint8_t displayActual = 0;
+
+// Valores que se mostrarán en cada display
+volatile uint8_t displayDecenas = 0;
+volatile uint8_t displayUnidades = 0;
+volatile uint8_t displayDecimal = 0;
+
+// Timer utilizado para multiplexar el display
+hw_timer_t *timerDisplay = NULL;
+
+// Protección para la ISR del timer
+portMUX_TYPE timerMux = portMUX_INITIALIZER_UNLOCKED;
 //******************************************/
 // ISRs Rutinas de Interrupcion
 //******************************************/
@@ -144,6 +170,51 @@ void IRAM_ATTR B1_ISR(void)
 }
 
 //******************************************/
+// ISR para multiplexado del display
+//******************************************/
+
+void IRAM_ATTR displayISR(void)
+{
+    portENTER_CRITICAL_ISR(&timerMux);
+
+    // Apagar los 3 displays antes de cambiar segmentos
+    apagarDigitos();
+
+    switch (displayActual)
+    {
+        case 0:
+            // Primer dígito: decenas
+            displayNum(displayDecenas);
+            displayPunto(0);
+            activarDigito(1);
+            break;
+
+        case 1:
+            // Segundo dígito: unidades
+            displayNum(displayUnidades);
+            displayPunto(1);
+            activarDigito(2);
+            break;
+
+        case 2:
+            // Tercer dígito: decimal
+            displayNum(displayDecimal);
+            displayPunto(0);
+            activarDigito(3);
+            break;
+    }
+
+    // Pasar al siguiente display
+    displayActual++;
+
+    if (displayActual > 2)
+    {
+        displayActual = 0;
+    }
+
+    portEXIT_CRITICAL_ISR(&timerMux);
+}
+//******************************************/
 // Configuracion
 //******************************************/
 void setup()
@@ -152,13 +223,13 @@ void setup()
     Serial.begin(115200);
 
     // Configuración resolucion de analógico-digital
-    analogReadResolution(12); // Resolución 12 bits
+    analogReadResolution(12); //Resolución 12 bits
 
     // Configuración LM35 como entrada analogica
     pinMode(LM35, INPUT);
 
     // GPIO35 utiliza resistencia pull-down externa
-    pinMode(B1, INPUT);
+    pinMode(BOTON, INPUT);
 
     // Inicializa los canales PWM utilizados
     configPWM();
@@ -175,8 +246,14 @@ void setup()
     // Configuración interrupcion del boton
     configInterrupts();
 
-    // Configurar Display
+   // Configurar pines del display
     configurarDisplay();
+
+    // Preparar valor inicial del display
+    mostrarTemperatura(temperatura);
+
+    //Configuración interrupción display
+    configTimerDisplay();
 }
 
 //******************************************/
@@ -184,29 +261,31 @@ void setup()
 //******************************************/
 void loop()
 {
-    // Revisar si la ISR detecto una pulsacion
+   
+    // Revisar si la ISR detectó una pulsación
     if (B1_presionado == true)
     {
-        // Anti-rebote ->  Verifica que haya transcurrido el tiempo antes de una nueva pulsación
-
+        // Anti-rebote
         if (millis() - tiempoB1 > antiRebote)
         {
-            // Leer temperatura del LM35
+            // Leer temperatura
             leerTemperatura();
 
-            // Evaluar temperatura y controlar servo y LED RGB
+            // Evaluar temperatura
             evaluarTemperatura();
 
-            // Guardar tiempo de la ultima pulsacion valida
+            // Actualizar los números que mostrará el timer
+            mostrarTemperatura(temperatura);
+
+            // Guardar tiempo de última pulsación
             tiempoB1 = millis();
         }
 
-        // Reinicia la bandera para esperar una interrupción del botón
+        // Limpiar bandera
         B1_presionado = false;
     }
 
-    // Mantener los displays actualizados continuamente
-    mostrarTemperatura(temperatura);
+    
 }
 
 //******************************************/
@@ -217,9 +296,29 @@ void configInterrupts(void)
 {
     // Interrupción en flanco ++
     // Se activa cuando el boton cambia de LOW a HIGH
-    attachInterrupt(digitalPinToInterrupt(B1), B1_ISR, RISING);
+    attachInterrupt(digitalPinToInterrupt(BOTON), B1_ISR, RISING);
 }
 
+//--------------------------------------------------------------------------------
+// Timer para multiplexado del display
+//--------------------------------------------------------------------------------
+
+void configTimerDisplay(void)
+{
+    // Timer 0 con divisor de 80
+    // 80 MHz / 80 = 1 MHz
+    // Cada cuenta equivale aproximadamente a 1 us
+    timerDisplay = timerBegin(0, 80, true);
+
+    // Asociar la ISR al timer
+    timerAttachInterrupt(timerDisplay, &displayISR, true);
+
+    // Interrupción cada 3000 us = 3 ms
+    timerAlarmWrite(timerDisplay, 3000, true);
+
+    // Habilitar timer
+    timerAlarmEnable(timerDisplay);
+}
 //--------------------------------------------------------------------------------
 // PWM del LED RGB
 //--------------------------------------------------------------------------------
@@ -227,15 +326,16 @@ void configInterrupts(void)
 void configPWM(void)
 {
     // Tres canales PWM del LED RGB
-    ledcSetup(CANAL_R, FRECUENCIA_PWM, RESOLUCION_PWM); // Rojo
-    ledcSetup(CANAL_G, FRECUENCIA_PWM, RESOLUCION_PWM); // Verde
-    ledcSetup(CANAL_B, FRECUENCIA_PWM, RESOLUCION_PWM); // Azul
+    ledcSetup(CANAL_R, FRECUENCIA_PWM, RESOLUCION_PWM); //Rojo
+    ledcSetup(CANAL_G, FRECUENCIA_PWM, RESOLUCION_PWM); //Verde
+    ledcSetup(CANAL_B, FRECUENCIA_PWM, RESOLUCION_PWM); //Azul
 
     // Cada canal PWM con el GPIO correspondiente
     ledcAttachPin(LED_R, CANAL_R);
     ledcAttachPin(LED_G, CANAL_G);
     ledcAttachPin(LED_B, CANAL_B);
 }
+
 
 //--------------------------------------------------------------------------------
 // PWM del SERVO
@@ -248,6 +348,7 @@ void configServo(void)
     // Asocia el canal PWM del servo con el GPIO33
     ledcAttachPin(SERVO, CANAL_SERVO);
 }
+
 
 //--------------------------------------------------------------------------------
 // Lectura temperatura
@@ -295,7 +396,7 @@ void evaluarTemperatura(void)
         Serial.println("Color LED: Azul");
         Serial.println("Compuerta: Cerrada");
     }
-    else if (temperatura >= 23.0 && temperatura <=25.0)
+    else if (temperatura >= 23.0 && temperatura <= 25.0)
     {
         // Rango seguro
         // LED verde y compuerta en posicion media
@@ -332,7 +433,7 @@ void evaluarTemperatura(void)
         Serial.println("Compuerta: Abierta");
     }
 }
-// APAGA EL LED
+ //APAGA EL LED
 void apagarLED(void)
 {
     // En un LED RGB de catodo comun:
@@ -341,6 +442,7 @@ void apagarLED(void)
     ledcWrite(CANAL_G, PWM_APAGADO);
     ledcWrite(CANAL_B, PWM_APAGADO);
 }
+
 
 //--------------------------------------------------------------------------------
 // Control del servomotor
@@ -369,40 +471,27 @@ void moverServo(int angulo)
     Serial.println(" grados");
 }
 
+
 //--------------------------------------------------------------------------------
 // Despliegue de temperatura
 //------------------------------------------------------------------------------
 
 void mostrarTemperatura(float temperatura)
-{ // Convierte la temperatura a un entero
-
+{
+    // Convierte, por ejemplo:
+    // 25.9 °C -> 259
     int valor = temperatura * 10;
-    // Separa centenas, decenas y unidades.
-    int centenas = valor / 100;
-    int decenas = (valor / 10) % 10;
-    int unidades = valor % 10;
 
-    // Display 1 (decenas).
+    uint8_t decenas = valor / 100;
+    uint8_t unidades = (valor / 10) % 10;
+    uint8_t decimal = valor % 10;
 
-    apagarDigitos();
-    displayNum(centenas);
-    displayPunto(0);
-    activarDigito(1);
-    delay(2);
+    // Actualizar los tres valores de forma segura
+    portENTER_CRITICAL(&timerMux);
 
-    // Display 2 (unidades).
+    displayDecenas = decenas;
+    displayUnidades = unidades;
+    displayDecimal = decimal;
 
-    apagarDigitos();
-    displayNum(decenas);
-    displayPunto(1);
-    activarDigito(2);
-    delay(2);
-
-    // Display 3 (decimal).
-
-    apagarDigitos();
-    displayNum(unidades);
-    displayPunto(0);
-    activarDigito(3);
-    delay(2);
+    portEXIT_CRITICAL(&timerMux);
 }
