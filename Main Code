@@ -3,7 +3,7 @@
 // Universidad del Valle de Guatemala
 // BE3029 - Electronica Digital 2
 // Stephany Mejía
-// 28/07/2026   // Actualización: Servidor funcional de Adafruit IO - 09-08-2026
+// 28/07/2026
 // Proyecto 1
 // MCU: ESP32 dev kit 1.0
 //******************************************/
@@ -20,6 +20,7 @@
 // el display de 7 segmentos multiplexado
 #include "Display7seg.h"
 
+// Archivo de configuración para la conexión con Adafruit IO
 #include "config.h"
 
 //******************************************/
@@ -40,6 +41,8 @@
 
 // Servomotor
 #define SERVO 33
+//--------------------------------------------------------------------------------
+
 //--------------------------------------------------------------------------------
 // PWM Configuración
 //--------------------------------------------------------------------------------
@@ -88,7 +91,7 @@
 //******************************************/
 // Prototipos de funciones
 //******************************************/
-
+// Función para recibir datos de Adafruit IO
 void handleMessage(AdafruitIO_Data *data);
 
 // Configura la interrupcion externa del pushbutton
@@ -143,10 +146,12 @@ uint32_t milivoltios = 0;
 float voltaje = 0.0;
 float temperatura = 0.0;
 
+// Tiempo de espera entre actualizaciones de Adafruit IO
 #define IO_LOOP_DELAY 5000
+// Guarda el tiempo de la última actualización
 unsigned long lastUpdate = 0;
 
-// Canal Feeds->  Adafruit IO
+// Feeds utilizados para enviar los datos a Adafruit IO
 AdafruitIO_Feed *canalTemperatura = io.feed("temperatura");
 AdafruitIO_Feed *canalLED = io.feed("led");
 AdafruitIO_Feed *canalCompuerta = io.feed("compuerta");
@@ -167,11 +172,11 @@ volatile uint8_t displayDecimal = 0;
 hw_timer_t *timerDisplay = NULL;
 
 // Protección para la ISR del timer
-portMUX_TYPE timerMux = portMUX_INITIALIZER_UNLOCKED;
+portMUX_TYPE timerMux = portMUX_INITIALIZER_UNLOCKED; // Protege variables compartidas entre la interrupción del timer y el programa
 //******************************************/
 // ISRs Rutinas de Interrupcion
 //******************************************/
-
+// Interrupción del botón
 void IRAM_ATTR B1_ISR(void)
 {
     // La ISR solamente activa una bandera
@@ -184,12 +189,13 @@ void IRAM_ATTR B1_ISR(void)
 //******************************************/
 
 void IRAM_ATTR displayISR(void)
-{
+{ // Protege las variables utilizadas dentro de la interrupción
     portENTER_CRITICAL_ISR(&timerMux);
 
     // Apagar los 3 displays antes de cambiar segmentos
     apagarDigitos();
 
+    // Selecciona cuál de los 3 displays se va a encender
     switch (displayActual)
     {
     case 0:
@@ -217,10 +223,12 @@ void IRAM_ATTR displayISR(void)
     // Pasar al siguiente display
     displayActual++;
 
+    // Después del tercer display regresa al primero
     if (displayActual > 2)
     {
         displayActual = 0;
     }
+    // Finaliza la protección de la interrupción
 
     portEXIT_CRITICAL_ISR(&timerMux);
 }
@@ -232,27 +240,26 @@ void setup()
     // Inicializar Monitor Serial
     Serial.begin(115200);
 
-    // connect to io.adafruit.com
+    // Conectar con Adafruit IO
     io.connect();
 
-    // wait for a connection
+    // Esperar hasta que se establezca la conexión con Adafruit IO
     while (io.status() < AIO_CONNECTED)
     {
         Serial.print(".");
         delay(500);
     }
 
-    // we are connected
+    // Mostrar en el monitor serial que la conexión fue exitosa
     Serial.println();
     Serial.println(io.statusText());
+
+    // Solicitar el último valor almacenado en los feeds
     canalTemperatura->get();
     canalCompuerta->get();
     canalLED->get();
 
-    // set up a message handler for the count feed.
-    // the handleMessage function (defined below)
-    // will be called whenever a message is
-    // received from adafruit io.
+    // Asociar el feed de temperatura con la función handleMessage
     canalTemperatura->onMessage(handleMessage);
 
     // Configuración resolucion de analógico-digital
@@ -295,10 +302,7 @@ void setup()
 void loop()
 {
 
-    // io.run(); is required for all sketches.
-    // it should always be present at the top of your loop
-    // function. it keeps the client connected to
-    // io.adafruit.com, and processes any incoming data.
+    // Conectar con Adafruit IO
     io.run();
 
     // Revisar si la ISR detectó una pulsación
@@ -331,19 +335,19 @@ void loop()
 // Otras funciones
 //******************************************/
 
-// this function is called whenever a 'counter' message
-// is received from Adafruit IO. it was attached to
-// the counter feed in the setup() function above.
+// Función que recibe datos desde Adafruit IO
 void handleMessage(AdafruitIO_Data *data)
 {
+    // Mostrar en el monitor serial el dato recibido
 
     Serial.print("received <- ");
     Serial.println(data->value());
 }
+// Configurar la interrupción externa del botón
 
 void configInterrupts(void)
 {
-    // Interrupción en flanco ++
+    // Interrupción en flanco ascendente
     // Se activa cuando el boton cambia de LOW a HIGH
     attachInterrupt(digitalPinToInterrupt(BOTON), B1_ISR, RISING);
 }
@@ -351,7 +355,7 @@ void configInterrupts(void)
 //--------------------------------------------------------------------------------
 // Timer para multiplexado del display
 //--------------------------------------------------------------------------------
-
+// Configurar el timer utilizado para multiplexar el display
 void configTimerDisplay(void)
 {
     // Timer 0 con divisor de 80
@@ -372,6 +376,7 @@ void configTimerDisplay(void)
 // PWM del LED RGB
 //--------------------------------------------------------------------------------
 
+// Configurar los tres canales PWM del LED RGB
 void configPWM(void)
 {
     // Tres canales PWM del LED RGB
@@ -388,6 +393,8 @@ void configPWM(void)
 //--------------------------------------------------------------------------------
 // PWM del SERVO
 //------------------------------------------------------------------------------
+
+// Configurar el canal PWM del servomotor
 void configServo(void)
 {
     // Configura el canal PWM del servomotor a 50 Hz
@@ -400,6 +407,8 @@ void configServo(void)
 //--------------------------------------------------------------------------------
 // Lectura temperatura
 //------------------------------------------------------------------------------
+
+// Leer el sensor LM35 y calcular la temperatura
 void leerTemperatura(void)
 {
     // Lee el voltaje calibrado del LM35 en milivoltios
@@ -427,11 +436,14 @@ void leerTemperatura(void)
 // Evaluación de temperatura
 //------------------------------------------------------------------------------
 
+// Evaluar la temperatura para controlar el LED RGB y la compuerta
 void evaluarTemperatura(void)
-
 {
+    // Variables para guardar los estados que se enviarán a Adafruit IO
+
     String colorActual;
     String estadoCompuerta;
+
     // Apaga el color anterior antes de activar el nuevo estado
     apagarLED();
 
@@ -493,10 +505,10 @@ void evaluarTemperatura(void)
         Serial.println("Color LED: Rojo");
         Serial.println("Compuerta: Abierta");
 
-      
-    }
-      canalCompuerta->save(estadoCompuerta);
-        canalLED->save(colorActual);
+    } 
+    // Enviar el estado de la compuerta y el color del LED a Adafruit IO
+    canalCompuerta->save(estadoCompuerta);
+    canalLED->save(colorActual);
 }
 // APAGA EL LED
 void apagarLED(void)
@@ -539,21 +551,28 @@ void moverServo(int angulo)
 // Despliegue de temperatura
 //------------------------------------------------------------------------------
 
+// Separar la temperatura para mostrarla en los 3 displays
 void mostrarTemperatura(float temperatura)
 {
-    
+
+    // Multiplicar la temperatura por 10 para trabajar con un número entero
     int valor = temperatura * 10;
 
+    // Obtener la decena de la temperatura
     uint8_t decenas = valor / 100;
+    // Obtener la unidad de la temperatura
     uint8_t unidades = (valor / 10) % 10;
+    // Obtener el decimal de la temperatura
     uint8_t decimal = valor % 10;
 
-    // Actualizar los tres valores de forma segura
+    // Proteger las variables mientras se actualizan
     portENTER_CRITICAL(&timerMux);
 
+    // Guardar los valores que se mostrarán en cada display
     displayDecenas = decenas;
     displayUnidades = unidades;
     displayDecimal = decimal;
 
+    // Finalizar la protección de las variables
     portEXIT_CRITICAL(&timerMux);
 }
