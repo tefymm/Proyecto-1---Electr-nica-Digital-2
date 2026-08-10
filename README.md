@@ -269,5 +269,5 @@ Los feeds permiten visualizar:
 Video demostrativo del funcionamiento del proyecto:
 
 **YouTube:**  
-[Agregar enlace del video
+[Enlace
 ](https://youtu.be/87A2jNbVECY)
