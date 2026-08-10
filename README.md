@@ -7,7 +7,7 @@
 **Microcontrolador:** ESP32 DevKit 1.0  
 **Fecha:** 2026  
 
----
+--- 
 
 ## Descripción del proyecto
 
