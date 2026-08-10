@@ -47,21 +47,6 @@ La temperatura se muestra en un display de 7 segmentos multiplexado y los datos 
 
 ### Sensor, botón, LED RGB y servomotor
 
-```cpp
-// Sensor LM35
-#define LM35 34
-
-// Botón
-#define BOTON 35
-
-// LED RGB cátodo común
-#define LED_R 25
-#define LED_G 26
-#define LED_B 27
-
-// Servomotor
-#define SERVO 33
-```
 
 | Componente | GPIO |
 |---|---:|
@@ -76,22 +61,6 @@ La temperatura se muestra en un display de 7 segmentos multiplexado y los datos 
 
 Los pines correspondientes al display se encuentran definidos dentro de la librería `Display7seg`.
 
-```cpp
-// Segmentos
-#define SEG_A 23
-#define SEG_B 22
-#define SEG_C 5
-#define SEG_D 19
-#define SEG_E 21
-#define SEG_F 32
-#define SEG_G 17
-#define SEG_DP 18
-
-// Dígitos utilizados
-#define DIGITO_1 16
-#define DIGITO_2 4
-#define DIGITO_3 2
-```
 
 | Elemento del display | GPIO |
 |---|---:|
@@ -300,4 +269,5 @@ Los feeds permiten visualizar:
 Video demostrativo del funcionamiento del proyecto:
 
 **YouTube:**  
-Agregar enlace del video
+[Agregar enlace del video
+](https://youtu.be/87A2jNbVECY)
